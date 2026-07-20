@@ -10,3 +10,4 @@ Cloudflare Pages Functions + D1을 사용하는 실시간 서명 사이트입니
 - `functions/api/signatures.js`
 - `schema.sql`
 Updated deployment
+.
