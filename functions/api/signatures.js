@@ -11,22 +11,38 @@ async function getCount(db) {
   const row = await db
     .prepare("SELECT COUNT(*) AS count FROM signatures")
     .first();
+
   return Number(row?.count ?? 0);
 }
 
 export async function onRequestGet(context) {
   try {
     const count = await getCount(context.env.DB);
-    return json({ count });
+
+    const result = await context.env.DB
+      .prepare(
+        `SELECT id, nickname, message, created_at
+         FROM signatures
+         WHERE message IS NOT NULL
+           AND trim(message) <> ''
+         ORDER BY id DESC`
+      )
+      .all();
+
+    return json({
+      count,
+      signatures: result.results ?? []
+    });
   } catch (error) {
     console.error(error);
-    return json({ error: "서명 수를 불러오지 못했습니다." }, 500);
+    return json({ error: "서명과 응원 메시지를 불러오지 못했습니다." }, 500);
   }
 }
 
 export async function onRequestPost(context) {
   try {
     const contentType = context.request.headers.get("content-type") || "";
+
     if (!contentType.includes("application/json")) {
       return json({ error: "잘못된 요청 형식입니다." }, 415);
     }
@@ -49,7 +65,11 @@ export async function onRequestPost(context) {
 
     const duplicate = await context.env.DB
       .prepare(
-        "SELECT id FROM signatures WHERE fingerprint = ? AND created_at >= datetime('now', '-24 hours') LIMIT 1"
+        `SELECT id
+         FROM signatures
+         WHERE fingerprint = ?
+           AND created_at >= datetime('now', '-24 hours')
+         LIMIT 1`
       )
       .bind(fingerprint)
       .first();
@@ -63,12 +83,14 @@ export async function onRequestPost(context) {
 
     await context.env.DB
       .prepare(
-        "INSERT INTO signatures (nickname, message, fingerprint) VALUES (?, ?, ?)"
+        `INSERT INTO signatures (nickname, message, fingerprint)
+         VALUES (?, ?, ?)`
       )
       .bind(nickname, message || null, fingerprint)
       .run();
 
     const count = await getCount(context.env.DB);
+
     return json({ ok: true, count }, 201);
   } catch (error) {
     console.error(error);
@@ -79,6 +101,7 @@ export async function onRequestPost(context) {
 async function sha256(value) {
   const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
+
   return [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
